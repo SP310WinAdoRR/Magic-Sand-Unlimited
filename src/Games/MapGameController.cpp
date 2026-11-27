@@ -198,14 +198,8 @@ void CMapGameController::PlayAndShowCountDown(int resultTime)
 void CMapGameController::DrawScoresOnFBO()
 {
 	fboProjWindow.begin();
+	ofClear(255, 255, 255, 0);
 
-	if (matchResultImage.getWidth() > 0)
-		matchResultImage.draw(0, 0);
-
-	if (doShowMatchResultContourLines)
-	{
-		DrawMatchResultContourLines();
-	}
 	DrawScoreTexts();
 
 	fboProjWindow.end();
@@ -214,53 +208,62 @@ void CMapGameController::DrawScoresOnFBO()
 void CMapGameController::DrawScoreTexts()
 {
 	ofSetColor(10, 30, 200);
+	scoreFont.drawString(ScoreText, 100, 100);
+	scoreFont.drawString(HiScoreText, 100, projRes.y - 100);
+}
 
-	if (isInverted())
+void CMapGameController::drawScene()
+{
+	if (isIdle()) return;
+
+	eGameState sequence = GameSequence[CurrentGameSequence];
+	if (ShowScore || sequence == GAME_STATE_SHOWINTERMIDEATERESULT || sequence == GAME_STATE_SHOWFINALRESULT)
 	{
-		ofPushMatrix();
-		ofTranslate(projRes.x, projRes.y);
-		ofRotate(180.0f);
-		scoreFont.drawString(ScoreText, 100, 100);
-		scoreFont.drawString(HiScoreText, 100, projRes.y - 100);
-		ofPopMatrix();
+		if (matchResultImage.getWidth() > 0)
+			matchResultImage.draw(0, 0);
+
+		if (doShowMatchResultContourLines)
+			DrawMatchResultContourLines();
 	}
-	else
+	else if (sequence == GAME_STATE_CHECKFORISLAND)
 	{
-		scoreFont.drawString(ScoreText, 100, 100);
-		scoreFont.drawString(HiScoreText, 100, projRes.y - 100);
+		if (doShowMatchResultContourLines)
+			DrawMatchResultContourLines();
 	}
 }
 
-void CMapGameController::drawProjectorWindow()
+void CMapGameController::drawHUD()
 {
-	bool inv = isInverted();
-
-	if (ShowScore)
-	{
-		fboProjWindow.draw(0, 0);
-	}
+	if (isIdle()) return;
 
 	eGameState sequence = GameSequence[CurrentGameSequence];
-	if (sequence == GAME_STATE_SHOWMAPNAME || sequence == GAME_STATE_SHOWSPLASHSCREEN ||
-		sequence == GAME_STATE_PLAYANDSHOWCOUNTDOWN || sequence == GAME_STATE_CHECKFORISLAND)
-	{
-		if (inv)
-		{
-			ofPushMatrix();
-			ofTranslate(projRes.x, projRes.y);
-			ofRotate(180.0f);
-			fboProjWindow.draw(0, 0);
-			ofPopMatrix();
-		}
-		else
-		{
-			fboProjWindow.draw(0, 0);
-		}
-	}
-	else if (sequence == GAME_STATE_SHOWINTERMIDEATERESULT || sequence == GAME_STATE_SHOWFINALRESULT)
+	if (ShowScore || sequence == GAME_STATE_SHOWMAPNAME || sequence == GAME_STATE_SHOWSPLASHSCREEN ||
+		sequence == GAME_STATE_PLAYANDSHOWCOUNTDOWN || sequence == GAME_STATE_CHECKFORISLAND ||
+		sequence == GAME_STATE_SHOWINTERMIDEATERESULT || sequence == GAME_STATE_SHOWFINALRESULT)
 	{
 		fboProjWindow.draw(0, 0);
 	}
+}
+
+void CMapGameController::drawMainWindow(float x, float y, float width, float height)
+{
+	if (isIdle()) return;
+	BaseGameController::drawMainWindow(x, y, width, height);
+}
+
+void CMapGameController::drawPreviewScene(float x, float y, float width, float height)
+{
+	eGameState sequence = GameSequence[CurrentGameSequence];
+	if (ShowScore || sequence == GAME_STATE_SHOWINTERMIDEATERESULT || sequence == GAME_STATE_SHOWFINALRESULT)
+	{
+		if (matchResultImage.getWidth() > 0)
+			matchResultImage.draw(x, y, width, height);
+	}
+}
+
+void CMapGameController::drawPreviewHUD(float x, float y, float width, float height)
+{
+	fboProjWindow.draw(x, y, width, height);
 }
 
 
@@ -389,15 +392,10 @@ bool CMapGameController::CheckForIsland()
 	else
 	{
 		fboProjWindow.begin();
-
-		ofSetColor(255, 255, 255);
 		ofClear(255, 255, 255, 0);
-		
-		DrawMatchResultContourLines();
+		fboProjWindow.end();
 
 		CheckedForIsland = 0;
-
-		fboProjWindow.end();
 	}
 
 	return IslandFound;
@@ -912,6 +910,7 @@ bool CMapGameController::ComputeWhereInSequence(int &currentStep, int &totalStep
 
 bool CMapGameController::ConnectedComponentAnalysis()
 {
+	MatchResultContours.clear();
 	std::string iThres = debugBaseDir + "BinaryLandImage.png";
 //	std::string iROI = debugBaseDir + "LandImageROI.txt";
 
@@ -1435,11 +1434,10 @@ bool CMapGameController::MatchMap()
 	double maxDSC = 0;
 	double maxAngle = -1000;
 
-	double searchCenter = isInverted() ? 0.0 : 180.0;
-	MinSearchAngle = searchCenter - 45.0;
-	MaxSearchAngle = searchCenter + 45.0;
+	MinSearchAngle = -180.0;
+	MaxSearchAngle = 180.0;
 
-	// Check rotations
+	// Check rotations across full 360 degrees for robust island detection in any orientation
 	for (double angle = MinSearchAngle; angle <= MaxSearchAngle; angle++)
 	{
 		cv::Mat Irot = cv::Mat::zeros(Itrans.rows, Itrans.cols, Itrans.type());
@@ -1807,6 +1805,8 @@ bool CMapGameController::ComputeProjectorMap()
 
 void CMapGameController::DrawMatchResultContourLines()
 {
+	if (MatchResultContours.empty()) return;
+
 	ofSetColor(255, 0, 0);
 	//for (int i = 0; i < MatchResultContours.size(); i++)
 	//{
@@ -1829,4 +1829,5 @@ void CMapGameController::DrawMatchResultContourLines()
 		ofDrawLine(p1, p2);
 	}
 	ofDrawLine(MatchResultContours[0], MatchResultContours[MatchResultContours.size() - 1]);
+	ofSetColor(255, 255, 255);
 }
