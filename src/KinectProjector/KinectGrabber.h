@@ -135,12 +135,12 @@ private:
     ofxCvColorImage         kinectColorImage;
     ofShortPixels     kinectDepthImage;
     ofFloatPixels filteredframe;
-    ofVec2f* gradField;
+    ofVec2f* gradField = nullptr;
     
     // Filtering buffers
-	float* averagingBuffer; // Buffer to calculate running averages of each pixel's depth value
-	float* statBuffer; // Buffer retaining the running means and variances of each pixel's depth value
-	float* validBuffer; // Buffer holding the most recent stable depth value for each pixel
+	float* averagingBuffer = nullptr; // Buffer to calculate running averages of each pixel's depth value
+	float* statBuffer = nullptr; // Buffer retaining the running means and variances of each pixel's depth value
+	float* validBuffer = nullptr; // Buffer holding the most recent stable depth value for each pixel
     
     // Gradient computation variables
     int gradFieldcols, gradFieldrows;

@@ -300,9 +300,9 @@ private:
     //kinect buffer
     ofxCvFloatImage             FilteredDepthImage;
     ofxCvColorImage             kinectColorImage;
-    ofVec2f*                    gradField;
+    ofVec2f*                    gradField = nullptr;
 	ofFpsCounter                fpsKinect;
-	ofxDatGuiTextInput*         fpsKinectText;
+	ofxDatGuiTextInput*         fpsKinectText = nullptr;
 
     // Projector and kinect variables
     ofVec2f projRes;
@@ -324,7 +324,7 @@ private:
     int fishInd;
     
     // Calibration variables
-    ofxKinectProjectorToolkit*  kpt;
+    ofxKinectProjectorToolkit*  kpt = nullptr;
     vector<ofVec2f>             currentProjectorPoints;
     vector<cv::Point2f>         cvPoints;
     vector<ofVec3f>             pairsKinect;
@@ -355,7 +355,7 @@ private:
     float maxOffsetBack;
     
     // Autocalib points
-    ofPoint* autoCalibPts; // Center of autocalib chess boards
+    ofPoint* autoCalibPts = nullptr; // Center of autocalib chess boards
     int currentCalibPts;
     int trials;
     bool upframe;
@@ -377,8 +377,8 @@ private:
     shared_ptr<ofxModalConfirm>   confirmModal;
     shared_ptr<ofxModalAlert>   calibModal;
     shared_ptr<ofxModalThemeProjKinect>   modalTheme;
-    ofxDatGui* gui;
-	ofxDatGui* StatusGUI;
+    ofxDatGui* gui = nullptr;
+	ofxDatGui* StatusGUI = nullptr;
 	std::string calibrationText;
 	std::string externalBridgeStatusText;
 	ofColor externalBridgeStatusColor;

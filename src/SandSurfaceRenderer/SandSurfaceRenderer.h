@@ -145,10 +145,10 @@ private:
     // GUI Main interface and Modal
     bool displayGui;
     bool editColorMap;
-    ofxDatGui* gui;
-    ofxDatGui* gui2;
-    ofxDatGui* gui3;
-    ofxDatGuiScrollView* colorList;
+    ofxDatGui* gui = nullptr;
+    ofxDatGui* gui2 = nullptr;
+    ofxDatGui* gui3 = nullptr;
+    ofxDatGuiScrollView* colorList = nullptr;
     int selectedColor;
     shared_ptr<SaveModal> saveModal;
     ofColor undoColor;

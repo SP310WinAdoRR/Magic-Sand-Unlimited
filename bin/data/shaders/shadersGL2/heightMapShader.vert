@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 ***********************************************************************/
 
 #version 120
+#extension GL_ARB_texture_rectangle : enable
 
 varying float depthfrag;
 

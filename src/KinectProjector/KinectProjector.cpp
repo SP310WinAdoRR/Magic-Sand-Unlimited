@@ -129,6 +129,14 @@ void KinectProjector::setup(bool sdisplayGui)
 		calibrationFromXml = true;
 	}
 
+	if (loadSettings())
+	{
+		CheckAndNormalizeKinectROI();
+		ROIcalibrated = true;
+		basePlaneComputed = true;
+		ofLogVerbose("KinectProjector") << "KinectProjector.setup(): Loaded ROI & basePlane from kinectProjectorSettings.xml";
+	}
+
 	// finish kinectgrabber setup and start the grabber
     kinectgrabber.setupFramefilter(gradFieldResolution, maxOffset, kinectROI, spatialFiltering, followBigChanges, numAveragingSlots);
     kinectWorldMatrix = kinectgrabber.getWorldMatrix();
@@ -193,6 +201,10 @@ void KinectProjector::setGradFieldResolution(int sgradFieldResolution){
 // else it would be convenient just to call it in every update
 void KinectProjector::updateStatusGUI()
 {
+	if (!StatusGUI || !gui)
+	{
+		return;
+	}
 	if (kinectOpened)
 	{
 		StatusGUI->getLabel("Kinect Status")->setLabel("Kinect running");
@@ -259,6 +271,11 @@ void KinectProjector::updateStatusGUI()
 	StatusGUI->getLabel("Calibration Step")->setLabel("Calibration Step: " + calibrationText);;
 	StatusGUI->getLabel("Calibration Step")->setLabelColor(ofColor(0, 255, 255));
 
+	if (!StatusGUI || !gui)
+	{
+		return;
+	}
+
 	if (StatusGUI->getLabel("Bridge Status")) {
 		StatusGUI->getLabel("Bridge Status")->setLabel(externalBridgeStatusText);
 		StatusGUI->getLabel("Bridge Status")->setLabelColor(externalBridgeStatusColor);
@@ -268,6 +285,9 @@ void KinectProjector::updateStatusGUI()
 	gui->getToggle("Quick reaction")->setChecked(followBigChanges);
 	gui->getToggle("Inpaint outliers")->setChecked(doInpainting);
 	gui->getToggle("Full Frame Filtering")->setChecked(doFullFrameFiltering);
+	if (gui->getToggle("Inverted")) {
+		gui->getToggle("Inverted")->setChecked(isInverted);
+	}
 }
 
 void KinectProjector::setExternalBridgeStatus(const std::string& statusText, const ofColor& statusColor)
@@ -295,13 +315,22 @@ void KinectProjector::update()
 	if (!kinectOpened && TimeStamp-lastKinectOpenTry > 3)
 	{
 		lastKinectOpenTry = TimeStamp;
+		kinectgrabber.stop();
+		kinectgrabber.waitForThread(true);
 		kinectOpened = kinectgrabber.openKinect();
 
 		if (kinectOpened)
 		{
 			ofLogVerbose("KinectProjector") << "KinectProjector.update(): A Kinect was found ";
 			kinectRes = kinectgrabber.getKinectSize();
-			kinectROI = ofRectangle(0, 0, kinectRes.x, kinectRes.y);
+			if (!ROIcalibrated)
+			{
+				kinectROI = ofRectangle(0, 0, kinectRes.x, kinectRes.y);
+			}
+			else
+			{
+				CheckAndNormalizeKinectROI();
+			}
 			ofLogVerbose("KinectProjector") << "KinectProjector.update(): kinectROI " << kinectROI;
 
 			kinectgrabber.setupFramefilter(gradFieldResolution, maxOffset, kinectROI, spatialFiltering, followBigChanges, numAveragingSlots);
@@ -310,6 +339,11 @@ void KinectProjector::update()
 
 			updateStatusGUI();
 		}
+		else
+		{
+			kinectgrabber.setupFramefilter(gradFieldResolution, maxOffset, kinectROI, spatialFiltering, followBigChanges, numAveragingSlots);
+		}
+		kinectgrabber.start();
 	}
 
 	if (displayGui)
@@ -458,11 +492,14 @@ void KinectProjector::mousePressed(int x, int y, int button)
 	}
 	else if (kinectOpened && drawKinectView)
 	{
-		int ind = y * kinectRes.x + x;
-		if (ind >= 0 && ind < FilteredDepthImage.getFloatPixelsRef().getTotalBytes())
+		if (x >= 0 && x < (int)kinectRes.x && y >= 0 && y < (int)kinectRes.y)
 		{
-			float z = FilteredDepthImage.getFloatPixelsRef().getData()[ind];
-			std::cout << "Kinect depth (x, y, z) = (" << x << ", " << y << ", " << z << ")" << std::endl;
+			int ind = y * (int)kinectRes.x + x;
+			if (ind >= 0 && (size_t)ind < FilteredDepthImage.getFloatPixelsRef().size())
+			{
+				float z = FilteredDepthImage.getFloatPixelsRef().getData()[ind];
+				std::cout << "Kinect depth (x, y, z) = (" << x << ", " << y << ", " << z << ")" << std::endl;
+			}
 		}
 	}
 }
@@ -841,8 +878,9 @@ void KinectProjector::updateProjKinectAutoCalibration()
 		updateStatusGUI();
 
         autoCalibPts = new ofPoint[10];
-		float cs = 4 * chessboardSize / 3; 
-		float css = 3 * chessboardSize / 4;
+		chessboardSize = static_cast<int>(std::max(140.0f, std::min(300.0f, std::min(projRes.x, projRes.y) * 0.30f)));
+		float cs = 4.0f * chessboardSize / 3.0f;
+		float css = 3.0f * chessboardSize / 4.0f;
         ofPoint sc = ofPoint(projRes.x/2,projRes.y/2);
         
         // Prepare 10 locations for the calibration chessboard
@@ -1072,8 +1110,11 @@ void KinectProjector::CalibrateNextPoint()
 			{
 				trials = 0;
 				currentCalibPts++;
-				ofPoint dispPt = ofPoint(projRes.x / 2, projRes.y / 2) + autoCalibPts[currentCalibPts]; // Compute next chessboard position
-				drawChessboard(dispPt.x, dispPt.y, chessboardSize); // We can now draw the next chess board
+				if (currentCalibPts < 10)
+				{
+					ofPoint dispPt = ofPoint(projRes.x / 2, projRes.y / 2) + autoCalibPts[currentCalibPts]; // Compute next chessboard position
+					drawChessboard(dispPt.x, dispPt.y, chessboardSize); // We can now draw the next chess board
+				}
 			}
 			else
 			{
@@ -1994,7 +2035,7 @@ void KinectProjector::ProcessChessBoardInput(ofxCvGrayscaleImage& image)
 		}
 	}
 	std::cout << "Min " << (int)minV << " max " << (int)maxV << std::endl;
-	double scale = 255.0 / (maxV - minV);
+	double scale = (maxV > minV) ? (255.0 / (maxV - minV)) : 1.0;
 
 	for (int y = 0; y < image.height; y++)
 	{

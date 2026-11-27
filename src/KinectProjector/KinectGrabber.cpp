@@ -170,23 +170,32 @@ void KinectGrabber::threadedFunction() {
             filteredframe.setImageType(OF_IMAGE_GRAYSCALE);
             updateGradientField();
 			kinectColorImage.setFromPixels(kinect.getPixels());
-        }
-        if (storedframes == 0)
-        {
-            filtered.send(std::move(filteredframe));
-			gradient.send(std::move(gradField));
-            colored.send(std::move(kinectColorImage.getPixels()));
-            lock();
-            storedframes += 1;
-            unlock();
+            if (storedframes == 0)
+            {
+                filtered.send(std::move(filteredframe));
+                gradient.send(std::move(gradField));
+                colored.send(std::move(kinectColorImage.getPixels()));
+                lock();
+                storedframes += 1;
+                unlock();
+            }
+        } else {
+            ofSleepMillis(kinect.isConnected() ? 2 : 20);
         }
         
     }
     kinect.close();
-    delete[] averagingBuffer;
-    delete[] statBuffer;
-    delete[] validBuffer;
-    delete[] gradField;
+    if (bufferInitiated) {
+        bufferInitiated = false;
+        delete[] averagingBuffer;
+        delete[] statBuffer;
+        delete[] validBuffer;
+        delete[] gradField;
+        averagingBuffer = nullptr;
+        statBuffer = nullptr;
+        validBuffer = nullptr;
+        gradField = nullptr;
+    }
 }
 
 void KinectGrabber::performInThread(std::function<void(KinectGrabber&)> action) {
@@ -475,11 +484,11 @@ float KinectGrabber::findInpaintValue(float *data, int x, int y)
 
 	int samples = 0;
 	double sumval = 0;
-	for (int y = tminy; y < tmaxy; y++)
+	for (int iy = tminy; iy < tmaxy; iy++)
 	{
-		for (int x = tminx; x < tmaxy; x++)
+		for (int ix = tminx; ix < tmaxx; ix++)
 		{
-			int idx = y * width + x;
+			int idx = iy * width + ix;
 			float val = data[idx];
 			if (val != 0 && val != initialValue)
 			{
@@ -516,10 +525,11 @@ void KinectGrabber::applySimpleOutlierInpainting()
 		}
 	}
 	// No valid samples found in ROI - strange situation
-	if (samples == 0)
+	if (samples == 0) {
 		ROIAverageValue = initialValue;
-	
-	ROIAverageValue /= samples;
+	} else {
+		ROIAverageValue /= samples;
+	}
 
 	setToLocalAvg = 0;
 	setToGlobalAvg = 0;
