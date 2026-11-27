@@ -190,6 +190,9 @@ public:
 	void SaveFilteredDepthImage();
 	void SaveKinectColorImage();
 
+	// External TCP Bridge status integration
+	void setExternalBridgeStatus(const std::string& statusText, const ofColor& statusColor);
+
 private:
 
     enum Calibration_state
@@ -377,6 +380,8 @@ private:
     ofxDatGui* gui;
 	ofxDatGui* StatusGUI;
 	std::string calibrationText;
+	std::string externalBridgeStatusText;
+	ofColor externalBridgeStatusColor;
 	// Inverted setup flag
 	bool isInverted;
 

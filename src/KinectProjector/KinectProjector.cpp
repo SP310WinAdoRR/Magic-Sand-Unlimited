@@ -47,6 +47,8 @@ isInverted(false)
 	TemporalFilteringType = 1;
 	DumpDebugFiles = true;
 	DebugFileOutDir = "DebugFiles//";
+	externalBridgeStatusText = "TCP Bridge: Closed";
+	externalBridgeStatusColor = ofColor(160, 160, 160);
 }
 
 void KinectProjector::setup(bool sdisplayGui)
@@ -257,10 +259,28 @@ void KinectProjector::updateStatusGUI()
 	StatusGUI->getLabel("Calibration Step")->setLabel("Calibration Step: " + calibrationText);;
 	StatusGUI->getLabel("Calibration Step")->setLabelColor(ofColor(0, 255, 255));
 
+	if (StatusGUI->getLabel("Bridge Status")) {
+		StatusGUI->getLabel("Bridge Status")->setLabel(externalBridgeStatusText);
+		StatusGUI->getLabel("Bridge Status")->setLabelColor(externalBridgeStatusColor);
+	}
+
 	gui->getToggle("Spatial filtering")->setChecked(spatialFiltering);
 	gui->getToggle("Quick reaction")->setChecked(followBigChanges);
 	gui->getToggle("Inpaint outliers")->setChecked(doInpainting);
 	gui->getToggle("Full Frame Filtering")->setChecked(doFullFrameFiltering);
+}
+
+void KinectProjector::setExternalBridgeStatus(const std::string& statusText, const ofColor& statusColor)
+{
+	if (externalBridgeStatusText == statusText && externalBridgeStatusColor == statusColor) {
+		return;
+	}
+	externalBridgeStatusText = statusText;
+	externalBridgeStatusColor = statusColor;
+	if (StatusGUI && StatusGUI->getLabel("Bridge Status")) {
+		StatusGUI->getLabel("Bridge Status")->setLabel(externalBridgeStatusText);
+		StatusGUI->getLabel("Bridge Status")->setLabelColor(externalBridgeStatusColor);
+	}
 }
 
 void KinectProjector::update()
@@ -1495,6 +1515,7 @@ void KinectProjector::setupGui(){
 	StatusGUI->addLabel("Calibration Status");
 	StatusGUI->addLabel("Calibration Step");
 	StatusGUI->addLabel("Projector Status");
+	StatusGUI->addLabel("Bridge Status");
 	StatusGUI->addHeader(":: Status ::", false);
 	StatusGUI->setAutoDraw(false);
 }

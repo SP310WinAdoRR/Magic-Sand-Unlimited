@@ -362,14 +362,20 @@ void KinectGrabber::setFullFrameFiltering(bool ff, ofRectangle ROI)
 
 void KinectGrabber::applySpaceFilter()
 {
+    if (maxX <= minX + 2 || maxY <= minY + 2) {
+        return;
+    }
+    const unsigned int roiW = maxX - minX;
+    const unsigned int roiH = maxY - minY;
+
     for(int filterPass=0;filterPass<2;++filterPass)
     {
 		// Pointer to first pixel of ROI
 		float *ptrOffset = filteredframe.getData() + minY * width + minX;
 
         // Low-pass filter the values in the ROI
-		// First a horisontal pass
-        for(unsigned int x = 0; x < width; x++)
+		// First a vertical pass along each column within [minX, maxX)
+        for(unsigned int x = 0; x < roiW; x++)
         {
 			// Pointer to current pixel
             float* colPtr = ptrOffset + x;
@@ -391,8 +397,8 @@ void KinectGrabber::applySpaceFilter()
             *colPtr=(lastVal + colPtr[0] * 2.0f)/3.0f;
         }
 
-		// then a vertical pass
-        for(unsigned int y = 0; y < height; y++)
+		// Then a horizontal pass along each row within [minY, maxY)
+        for(unsigned int y = 0; y < roiH; y++)
         {
 			// Pointer to current pixel
 			float* rowPtr = ptrOffset + y * width;

@@ -1,0 +1,70 @@
+# ==============================================================================
+# Toolchain Base Image for Magic-Sand-Expanded (openFrameworks 0.9.3 + Addons)
+# Built on Ubuntu 16.04 (glibc 2.23) for universal Linux portability across
+# Ubuntu 18.04 / 20.04 / 22.04 / 24.04+, Debian, Fedora, Mint, and Arch.
+# All community addons are pinned to exact tested git commit SHAs.
+# ==============================================================================
+FROM ubuntu:16.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y \
+    wget \
+    curl \
+    git \
+    build-essential \
+    pkg-config \
+    file \
+    fuse \
+    libfuse2 \
+    zlib1g-dev \
+    libusb-1.0-0-dev \
+    imagemagick \
+    desktop-file-utils \
+    ca-certificates \
+    sudo \
+    software-properties-common \
+    && rm -rf /var/lib/apt/lists/*
+
+# 1. Download and compile openFrameworks v0.9.3 core
+WORKDIR /opt
+RUN wget -q https://openframeworks.cc/versions/v0.9.3/of_v0.9.3_linux64_release.tar.gz && \
+    tar -xzf of_v0.9.3_linux64_release.tar.gz && \
+    mv of_v0.9.3_linux64_release of && \
+    rm of_v0.9.3_linux64_release.tar.gz
+
+WORKDIR /opt/of/scripts/linux/ubuntu
+RUN ./install_dependencies.sh -y && \
+    (./install_codecs.sh -y || true) && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/of/libs/openFrameworksCompiled/project
+RUN make -j$(nproc)
+
+# 2. Patch ofxKinect for Kinect for Windows v1 (Model 1473 / K4W: camera-only stream)
+RUN sed -i 's/FREENECT_DEVICE_MOTOR | FREENECT_DEVICE_CAMERA/FREENECT_DEVICE_CAMERA/g' \
+    /opt/of/addons/ofxKinect/src/ofxKinect.cpp
+
+# 3. Clone community addons pinned to exact verified commit SHAs
+WORKDIR /opt/of/addons
+RUN git clone https://github.com/kylemcdonald/ofxCv.git && \
+    git -C ofxCv checkout f6181bc1e043ffd647410fc90166d6fe48dd97b4 && \
+    git clone https://github.com/braitsch/ofxParagraph.git && \
+    git -C ofxParagraph checkout 41dbfd2e07e00e358629d470dd1b6f986dee2b70 && \
+    git clone https://github.com/thomwolf/ofxDatGui.git && \
+    git -C ofxDatGui checkout 0c2230afa68fe5dea822932f6b4c178778af9440 && \
+    git clone https://github.com/braitsch/ofxModal.git && \
+    git -C ofxModal checkout 71bfaa283407bbe58b921fd581d8665f21cf5eb8
+
+# 4. Install AppImage packaging tools
+WORKDIR /opt/appimage
+RUN wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20240109-1/linuxdeploy-x86_64.AppImage \
+      -O linuxdeploy-x86_64.AppImage || \
+    wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+      -O linuxdeploy-x86_64.AppImage && \
+    chmod +x linuxdeploy-x86_64.AppImage && \
+    wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+      -O appimagetool-x86_64.AppImage && \
+    chmod +x appimagetool-x86_64.AppImage
+
+WORKDIR /workspace

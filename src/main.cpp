@@ -91,9 +91,18 @@ int main() {
 	mainWindow->setWindowPosition(ofGetScreenWidth() / 2 - settings.width / 2, ofGetScreenHeight() / 2 - settings.height / 2);
     mainWindow->setWindowShape(settings.width, settings.height);
     
-	setWindowDimensions(settings, 1);
-	settings.resizable = false;
-	settings.decorated = false;
+	bool hasProjectorMonitor = setWindowDimensions(settings, 1);
+	if (hasProjectorMonitor) {
+		settings.resizable = false;
+		settings.decorated = false;
+	} else {
+		settings.width = 960;
+		settings.height = 720;
+		settings.setPosition(ofVec2f(60, 60));
+		settings.resizable = true;
+		settings.decorated = true;
+		settings.title = "Magic-Sand Projector Output";
+	}
 	settings.shareContextWith = mainWindow;
 	shared_ptr<ofAppBaseWindow> secondWindow = ofCreateWindow(settings);
 	secondWindow->setWindowPosition(settings.getPosition().x, settings.getPosition().y);

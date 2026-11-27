@@ -203,6 +203,7 @@ node_modules/
 Dockerfile.build
 build_inside_docker.sh
 AppDir/
+dist/
 Magic-Sand-x86_64.AppImage
 orleans.codegen.cs
 

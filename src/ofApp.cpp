@@ -21,6 +21,20 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 #include "ofApp.h"
 
+ofApp::ofApp()
+	: sandSurfaceRenderer(nullptr)
+{
+}
+
+ofApp::~ofApp()
+{
+	sandboxTcpBridge.closeServer();
+	if (sandSurfaceRenderer) {
+		delete sandSurfaceRenderer;
+		sandSurfaceRenderer = nullptr;
+	}
+}
+
 void ofApp::setup() {
 	// OF basics
 	ofSetFrameRate(60);
@@ -44,9 +58,12 @@ void ofApp::setup() {
 	ofVec2f kinectRes = kinectProjector->getKinectRes();
 	ofVec2f projRes = ofVec2f(projWindow->getWidth(), projWindow->getHeight());
 	ofRectangle kinectROI = kinectProjector->getKinectROI();
-	////mainWindowROI = ofRectangle(600, 30, 600, 450);
-	//mainWindowROI = ofRectangle(0, 0, 640, 480);
-	mainWindowROI = ofRectangle((ofGetWindowWidth()-kinectRes.x)/2, (ofGetWindowHeight()-kinectRes.y)/2, kinectRes.x, kinectRes.y);
+	mainWindowROI = ofRectangle(
+		(ofGetWindowWidth() - kinectRes.x) / 2.0f,
+		(ofGetWindowHeight() - kinectRes.y) / 2.0f,
+		kinectRes.x,
+		kinectRes.y
+	);
 
 	mapGameController.setup(kinectProjector);
 	mapGameController.setProjectorRes(projRes);
@@ -58,31 +75,38 @@ void ofApp::setup() {
 	boidGameController.setKinectRes(kinectRes);
 	boidGameController.setKinectROI(kinectROI);
 
-	remoteGameController.setup(kinectProjector);
-	remoteGameController.setProjectorRes(projRes);
-	remoteGameController.setKinectRes(kinectRes);
-	remoteGameController.setKinectROI(kinectROI);
-
+	sandboxTcpBridge.setup(kinectProjector, projRes, kinectRes, kinectROI);
+	kinectProjector->setExternalBridgeStatus(
+		sandboxTcpBridge.getStatusSummary(),
+		sandboxTcpBridge.getStatusColor()
+	);
 }
 
 
 void ofApp::update() {
-    // Call kinectProjector->update() first during the update function()
+	// Call kinectProjector->update() first during the update function()
 	kinectProjector->update();
-   	sandSurfaceRenderer->update();
-    
-    //if (kinectProjector->isROIUpdated())
+	sandSurfaceRenderer->update();
+	
 	if (kinectProjector->getKinectROI() != mapGameController.getKinectROI())
 	{
 		ofRectangle kinectROI = kinectProjector->getKinectROI();
 		mapGameController.setKinectROI(kinectROI);
 		boidGameController.setKinectROI(kinectROI);
-		remoteGameController.setKinectROI(kinectROI);
+		sandboxTcpBridge.setKinectROI(kinectROI);
 	}
 
-	mapGameController.update();
-	boidGameController.update();
-	remoteGameController.update();
+	sandboxTcpBridge.update();
+	kinectProjector->setExternalBridgeStatus(
+		sandboxTcpBridge.getStatusSummary(),
+		sandboxTcpBridge.getStatusColor()
+	);
+
+	if (!sandboxTcpBridge.shouldSuppressLegacyGames())
+	{
+		mapGameController.update();
+		boidGameController.update();
+	}
 }
 
 
@@ -92,51 +116,103 @@ void ofApp::draw()
 	float y = mainWindowROI.y;
 	float w = mainWindowROI.width;
 	float h = mainWindowROI.height;
+	bool isRunning = (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING);
 
-	if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING)
+	if (isRunning)
 	{
-		sandSurfaceRenderer->drawMainWindow(x, y, w, h);//400, 20, 400, 300);
-		boidGameController.drawMainWindow(x, y, w, h);
-		mapGameController.drawMainWindow(x, y, w, h);
-		remoteGameController.drawMainWindow(x, y, w, h);
+		sandSurfaceRenderer->drawMainWindow(x, y, w, h);
+		if (!sandboxTcpBridge.shouldSuppressLegacyGames())
+		{
+			boidGameController.drawMainWindow(x, y, w, h);
+			mapGameController.drawMainWindow(x, y, w, h);
+		}
 	}
 
 	kinectProjector->drawMainWindow(x, y, w, h);
+
+	// Draw external TCP bridge preview and interactive socket controls in both SETUP and RUNNING
+	if (kinectProjector->GetApplicationState() != KinectProjector::APPLICATION_STATE_CALIBRATING)
+	{
+		sandboxTcpBridge.drawMainWindow(x, y, w, h, isRunning);
+	}
 }
 
 void ofApp::drawProjWindow(ofEventArgs &args) 
 {
 	ofSetColor(255, 255, 255);
-	if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING)
+	KinectProjector::Application_state state = kinectProjector->GetApplicationState();
+
+	if (state == KinectProjector::APPLICATION_STATE_RUNNING)
 	{
-		sandSurfaceRenderer->drawProjectorWindow();
-		if (remoteGameController.isBridgeActive())
+		if (sandboxTcpBridge.isServerOpen() && sandboxTcpBridge.hasRemoteFrame())
 		{
-			remoteGameController.drawProjectorWindow();
+			if (sandboxTcpBridge.shouldDrawTopographyUnderneath())
+			{
+				sandSurfaceRenderer->drawProjectorWindow();
+			}
+			sandboxTcpBridge.drawProjectorWindow();
 		}
 		else
 		{
-			mapGameController.drawProjectorWindow();
-			boidGameController.drawProjectorWindow();
+			sandSurfaceRenderer->drawProjectorWindow();
+			if (!sandboxTcpBridge.shouldSuppressLegacyGames())
+			{
+				mapGameController.drawProjectorWindow();
+				boidGameController.drawProjectorWindow();
+			}
 		}
 	}
-	kinectProjector->drawProjectorWindow();
+	else if (state != KinectProjector::APPLICATION_STATE_CALIBRATING &&
+	         sandboxTcpBridge.isServerOpen() &&
+	         sandboxTcpBridge.hasRemoteFrame())
+	{
+		// Allow dry-run / lab bench projection testing even in SETUP state without Kinect
+		sandboxTcpBridge.drawProjectorWindow();
+	}
+	else
+	{
+		kinectProjector->drawProjectorWindow();
+	}
 }
 
 void ofApp::keyPressed(int key) 
 {
+	if (key == 'b' || key == 'B')
+	{
+		if (kinectProjector->GetApplicationState() != KinectProjector::APPLICATION_STATE_CALIBRATING)
+		{
+			sandboxTcpBridge.toggleServer();
+		}
+		return;
+	}
+
 	if (key == 'c')
 	{
 		kinectProjector->SaveKinectColorImage();
+		return;
 	}
 	else if (key == 'd')
 	{
 		kinectProjector->SaveFilteredDepthImage();
+		return;
 	}
-	else if (key == ' ')
+
+	if (key == ' ' && kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_SETUP)
+	{
+		kinectProjector->startApplication();
+		return;
+	}
+
+	// Suppress legacy built-in games while the External TCP Bridge socket is open
+	if (sandboxTcpBridge.shouldSuppressLegacyGames())
+	{
+		return;
+	}
+
+	if (key == ' ')
 	{
 		if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING && 
-			boidGameController.isIdle()) // do not start map game if boidgame is not idle
+			boidGameController.isIdle())
 		{
 			if (mapGameController.isIdle())
 			{
@@ -147,11 +223,6 @@ void ofApp::keyPressed(int key)
 			{
 				mapGameController.ButtonPressed();
 			}
-		}
-		else if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_SETUP)
-		{
-			// Try to start the application
-			kinectProjector->startApplication();
 		}
 	}
 	else if (key == 'f' || key == 'r')
@@ -169,7 +240,7 @@ void ofApp::keyPressed(int key)
 			}
 		}
 	}
-	else if (key == '1') // Absolute beginner
+	else if (key == '1')
 	{
 		if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING && mapGameController.isIdle())
 		{
@@ -219,13 +290,6 @@ void ofApp::keyPressed(int key)
 		mapGameController.setDebug(kinectProjector->getDumpDebugFiles());
 		mapGameController.DebugTestMe();
 	}
-	else if (key == 'b' || key == 'B')
-	{
-		if (kinectProjector->GetApplicationState() == KinectProjector::APPLICATION_STATE_RUNNING)
-		{
-			remoteGameController.toggleBridge();
-		}
-	}
 }
 
 void ofApp::keyReleased(int key) {
@@ -237,8 +301,6 @@ void ofApp::mouseMoved(int x, int y) {
 }
 
 void ofApp::mouseDragged(int x, int y, int button) {
-
-	// We assume that we only use this during ROI annotation
 	kinectProjector->mouseDragged(x - mainWindowROI.x, y - mainWindowROI.y, button);
 }
 
@@ -246,14 +308,12 @@ void ofApp::mousePressed(int x, int y, int button)
 {
 	if (mainWindowROI.inside((float)x, (float)y))
 	{
-		kinectProjector->mousePressed(x-mainWindowROI.x, y-mainWindowROI.y, button);
+		kinectProjector->mousePressed(x - mainWindowROI.x, y - mainWindowROI.y, button);
 	}
 }
 
 void ofApp::mouseReleased(int x, int y, int button) {
-	// We assume that we only use this during ROI annotation
 	kinectProjector->mouseReleased(x - mainWindowROI.x, y - mainWindowROI.y, button);
-
 }
 
 void ofApp::mouseEntered(int x, int y) {
@@ -265,7 +325,16 @@ void ofApp::mouseExited(int x, int y) {
 }
 
 void ofApp::windowResized(int w, int h) {
-
+	if (kinectProjector) {
+		ofVec2f kinectRes = kinectProjector->getKinectRes();
+		mainWindowROI = ofRectangle(
+			(w - kinectRes.x) / 2.0f,
+			(h - kinectRes.y) / 2.0f,
+			kinectRes.x,
+			kinectRes.y
+		);
+	}
+	sandboxTcpBridge.onWindowResized(w, h);
 }
 
 void ofApp::gotMessage(ofMessage msg) {
@@ -275,4 +344,3 @@ void ofApp::gotMessage(ofMessage msg) {
 void ofApp::dragEvent(ofDragInfo dragInfo) {
 
 }
-

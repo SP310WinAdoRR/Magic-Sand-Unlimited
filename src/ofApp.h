@@ -28,11 +28,14 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "Games/BaseGameController.h"
 #include "Games/MapGameController.h"
 #include "Games/BoidGameController.h"
-#include "Games/RemoteGameController.h"
+#include "Bridge/SandboxTcpBridge.h"
 
 class ofApp : public ofBaseApp {
 
 public:
+	ofApp();
+	virtual ~ofApp();
+
 	void setup();
  
 	void update();
@@ -59,7 +62,7 @@ private:
 	SandSurfaceRenderer* sandSurfaceRenderer;
 	CMapGameController mapGameController;
 	CBoidGameController boidGameController;
-	CRemoteGameController remoteGameController;
+	CSandboxTcpBridge sandboxTcpBridge;
 
 	// Main window ROI 
 	ofRectangle mainWindowROI;

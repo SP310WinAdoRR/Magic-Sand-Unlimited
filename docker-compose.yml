@@ -1,0 +1,20 @@
+services:
+  magic-sand-builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TOOLCHAIN_IMAGE: ${TOOLCHAIN_IMAGE:-magic-sand-appimage-builder:latest}
+    image: magic-sand-usb-packager:latest
+    environment:
+      - APPIMAGE_EXTRACT_AND_RUN=1
+      - CLEAN_BUILD=${CLEAN_BUILD:-0}
+    volumes:
+      - .:/src:ro
+      - ./dist:/out:rw
+      - magic-sand-obj-cache:/build-cache
+      - magic-sand-tool-cache:/tool-cache
+
+volumes:
+  magic-sand-obj-cache:
+  magic-sand-tool-cache:

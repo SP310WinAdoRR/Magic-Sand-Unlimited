@@ -1,2 +1,9 @@
 .git
-node_modules # si aplica
+node_modules
+AppDir
+dist
+obj
+*.AppImage
+bin/Magic-Sand
+bin/workspace
+bin/data/**/DebugFiles/*
