@@ -138,6 +138,9 @@ private:
     float maxHandCeilingMm;
 
     std::vector<float> lastValidSandMm;
+    int lastSampleColumns = 0;
+    bool lastSampleFlipped = false;
+    ofVec4f lastSamplePlane;
     float lastSampleTimeSec;
     uint32_t txSequence;
 

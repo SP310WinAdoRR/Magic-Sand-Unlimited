@@ -86,6 +86,8 @@ public:
 	void setFollowBigChanges(bool sfollowBigChanges);
 	void StartManualROIDefinition();
 	void ResetSeaLevel();
+	void setSeaLevelFromSand();
+	void setSeaLevelOffset(float offset);
 	void showROIonProjector(bool show);
 
     // Gui and event functions
@@ -119,6 +121,8 @@ public:
 
 	// Inverted setup support
 	bool getIsInverted() const { return isInverted; }
+	bool hasRecentDepthFrame() const;
+	bool isCameraPreviewInverted() const;
 	void setIsInverted(bool inv);
 	void beginHUD();
 	void endHUD();
@@ -384,6 +388,8 @@ private:
 	ofColor externalBridgeStatusColor;
 	// Inverted setup flag
 	bool isInverted;
+	float seaLevelOffsetMm = 0.0f;
+	float lastDepthFrameTime = -1.0f;
 
 	// Debug functions
 	bool DumpDebugFiles;

@@ -23,8 +23,32 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 #include "KinectProjector.h"
 #include <sstream>
+#include <cmath>
 
 using namespace ofxCSG;
+
+namespace {
+bool normalizeKinectROI(ofRectangle& roi, const ofVec2f& resolution)
+{
+    if (!std::isfinite(roi.x) || !std::isfinite(roi.y) ||
+        !std::isfinite(roi.width) || !std::isfinite(roi.height) ||
+        roi.width < 2 || roi.height < 2) {
+        return false;
+    }
+
+    const double left = std::max(0.0, static_cast<double>(roi.x));
+    const double top = std::max(0.0, static_cast<double>(roi.y));
+    const double right = std::min<double>(resolution.x, static_cast<double>(roi.x) + roi.width);
+    const double bottom = std::min<double>(resolution.y, static_cast<double>(roi.y) + roi.height);
+    if (right - left < 2 || bottom - top < 2) {
+        return false;
+    }
+
+    roi = ofRectangle(static_cast<int>(left), static_cast<int>(top),
+                      static_cast<int>(right - left), static_cast<int>(bottom - top));
+    return true;
+}
+}
 
 KinectProjector::KinectProjector(std::shared_ptr<ofAppBaseWindow> const& p)
 :ROIcalibrated(false),
@@ -131,7 +155,6 @@ void KinectProjector::setup(bool sdisplayGui)
 
 	if (loadSettings())
 	{
-		CheckAndNormalizeKinectROI();
 		ROIcalibrated = true;
 		basePlaneComputed = true;
 		ofLogVerbose("KinectProjector") << "KinectProjector.setup(): Loaded ROI & basePlane from kinectProjectorSettings.xml";
@@ -356,6 +379,7 @@ void KinectProjector::update()
     ofFloatPixels filteredframe;
     if (kinectOpened && kinectgrabber.filtered.tryReceive(filteredframe)) 
 	{
+		lastDepthFrameTime = TimeStamp;
 		fpsKinect.newFrame();
 		fpsKinectText->setText(ofToString(fpsKinect.getFps(), 2));
 
@@ -483,6 +507,10 @@ void KinectProjector::update()
 
 void KinectProjector::mousePressed(int x, int y, int button)
 {
+    if (isCameraPreviewInverted()) {
+        x = static_cast<int>(kinectRes.x) - 1 - x;
+        y = static_cast<int>(kinectRes.y) - 1 - y;
+    }
 	if (calibrationState == CALIBRATION_STATE_ROI_MANUAL_DETERMINATION && ROICalibState == ROI_CALIBRATION_STATE_INIT)
 	{
 		ROIStartPoint.x = x;
@@ -507,6 +535,10 @@ void KinectProjector::mousePressed(int x, int y, int button)
 
 void KinectProjector::mouseReleased(int x, int y, int button)
 {
+    if (isCameraPreviewInverted()) {
+        x = static_cast<int>(kinectRes.x) - 1 - x;
+        y = static_cast<int>(kinectRes.y) - 1 - y;
+    }
 	if (calibrationState == CALIBRATION_STATE_ROI_MANUAL_DETERMINATION && ROICalibState == ROI_CALIBRATION_STATE_INIT)
 	{
 		if (ROIStartPoint.x >= 0)
@@ -525,6 +557,11 @@ void KinectProjector::mouseReleased(int x, int y, int button)
 			int ymax = std::max((int)ROIStartPoint.y, (int)ROICurrentPoint.y);
 
 			ofRectangle tempRect(xmin, ymin, xmax - xmin, ymax - ymin);
+			if (!normalizeKinectROI(tempRect, kinectRes)) {
+				calibrationText = "Drag to select a valid Kinect area";
+				updateStatusGUI();
+				return;
+			}
 			kinectROI = tempRect;
 			setNewKinectROI();
 			ROICalibState = ROI_CALIBRATION_STATE_DONE;
@@ -536,6 +573,10 @@ void KinectProjector::mouseReleased(int x, int y, int button)
 
 void KinectProjector::mouseDragged(int x, int y, int button)
 {
+    if (isCameraPreviewInverted()) {
+        x = static_cast<int>(kinectRes.x) - 1 - x;
+        y = static_cast<int>(kinectRes.y) - 1 - y;
+    }
 	if (calibrationState == CALIBRATION_STATE_ROI_MANUAL_DETERMINATION && ROICalibState == ROI_CALIBRATION_STATE_INIT)
 	{
 		x = std::max(0, x);
@@ -551,6 +592,11 @@ void KinectProjector::mouseDragged(int x, int y, int button)
 bool KinectProjector::getProjectionFlipped()
 {
 	return (kinectProjMatrix(0, 0) < 0);
+}
+
+bool KinectProjector::isCameraPreviewInverted() const
+{
+    return isInverted && applicationState != APPLICATION_STATE_CALIBRATING;
 }
 
 void KinectProjector::setIsInverted(bool inv)
@@ -767,15 +813,18 @@ void KinectProjector::updateROIFromFile()
 	string settingsFile = "settings/kinectProjectorSettings.xml";
 
 	ofXml xml;
-	if (xml.load(settingsFile))
+	if (xml.load(settingsFile) && xml.setTo("KINECTSETTINGS"))
 	{
-		xml.setTo("KINECTSETTINGS");
-		kinectROI = xml.getValue<ofRectangle>("kinectROI");
-		setNewKinectROI();
-		ROICalibState = ROI_CALIBRATION_STATE_DONE;
-		return;
+		ofRectangle savedROI = xml.getValue<ofRectangle>("kinectROI");
+		if (normalizeKinectROI(savedROI, kinectRes))
+		{
+			kinectROI = savedROI;
+			setNewKinectROI();
+			ROICalibState = ROI_CALIBRATION_STATE_DONE;
+			return;
+		}
 	}
-	ofLogVerbose("KinectProjector") << "updateROIFromFile(): could not read settings/kinectProjectorSettings.xml";
+	ofLogWarning("KinectProjector") << "Could not load a valid Kinect ROI from " << settingsFile;
 	applicationState = APPLICATION_STATE_SETUP;
 	updateStatusGUI();
 }
@@ -786,14 +835,14 @@ void KinectProjector::setMaxKinectGrabberROI(){
 
 void KinectProjector::setNewKinectROI()
 {
-	CheckAndNormalizeKinectROI();
+	if (!normalizeKinectROI(kinectROI, kinectRes))
+	{
+		CheckAndNormalizeKinectROI();
+		updateKinectGrabberROI(kinectROI);
+		updateStatusGUI();
+		return;
+	}
 
-    // Cast to integer values
-    kinectROI.x = static_cast<int>(kinectROI.x);
-    kinectROI.y = static_cast<int>(kinectROI.y);
-    kinectROI.width = static_cast<int>(kinectROI.width);
-    kinectROI.height = static_cast<int>(kinectROI.height);
-    
 	ofLogVerbose("KinectProjector") << "setNewKinectROI : " << kinectROI;
 
     // Update states variables
@@ -1223,6 +1272,8 @@ void KinectProjector::updateBasePlane()
     basePlaneOffset = ofVec3f(0,0,-basePlaneEq.w);
     basePlaneNormalBack = basePlaneNormal;
     basePlaneOffsetBack = basePlaneOffset;
+    seaLevelOffsetMm = 0.0f;
+    if (gui != nullptr && gui->getSlider("Vertical offset")) gui->getSlider("Vertical offset")->setValue(0.0f);
     basePlaneUpdated = true;
 	basePlaneComputed = true;
 	updateStatusGUI();
@@ -1304,15 +1355,15 @@ void KinectProjector::drawProjectorWindow(){
 
 void KinectProjector::drawMainWindow(float x, float y, float width, float height){
 
-	bool forceScale = false;
-	if (forceScale)
-	{
-		fboMainWindow.draw(x, y, width, height);
-	}
-	else
-	{
-		fboMainWindow.draw(x, y);
-	}
+    ofPushMatrix();
+    if (isCameraPreviewInverted()) {
+        ofTranslate(x + fboMainWindow.getWidth(), y + fboMainWindow.getHeight());
+        ofRotate(180.0f);
+        fboMainWindow.draw(0, 0);
+    } else {
+        fboMainWindow.draw(x, y);
+    }
+    ofPopMatrix();
 
 	if (displayGui)
 	{
@@ -1519,7 +1570,8 @@ void KinectProjector::setupGui(){
     advancedFolder->addSlider("Averaging", 1, 40, numAveragingSlots)->setPrecision(0);
 	advancedFolder->addSlider("Tilt X", -30, 30, 0);
 	advancedFolder->addSlider("Tilt Y", -30, 30, 0);
-	advancedFolder->addSlider("Vertical offset", -100, 100, 0);
+	advancedFolder->addSlider("Vertical offset", -500, 500, seaLevelOffsetMm)->setPrecision(1);
+	advancedFolder->addButton("Set sea level from sand");
 	advancedFolder->addButton("Reset sea level");
 	advancedFolder->addBreak();
 	
@@ -1629,8 +1681,6 @@ void KinectProjector::startApplication()
 			return;
 		}
 	}
-
-	ResetSeaLevel();
 
 	// If all is well we are running
 	applicationState = APPLICATION_STATE_RUNNING;
@@ -1765,9 +1815,11 @@ void KinectProjector::onButtonEvent(ofxDatGuiButtonEvent e){
         startAutomaticKinectProjectorCalibration();
     } else if (e.target->is("Manually calibrate kinect & projector")) {
         // Not implemented yet
+    } else if (e.target->is("Set sea level from sand")){
+        setSeaLevelFromSand();
     } else if (e.target->is("Reset sea level")){
-		ResetSeaLevel();
-
+        ResetSeaLevel();
+        saveSettings();
     }
 	else if (e.target->is("Auto Adjust ROI"))
 	{
@@ -1785,15 +1837,69 @@ void KinectProjector::StartManualROIDefinition()
 	updateStatusGUI();
 }
 
+bool KinectProjector::hasRecentDepthFrame() const
+{
+    return kinectOpened && lastDepthFrameTime >= 0.0f &&
+           ofGetElapsedTimef() - lastDepthFrameTime < 1.0f;
+}
+
+void KinectProjector::setSeaLevelOffset(float offset)
+{
+    seaLevelOffsetMm = ofClamp(offset, -500.0f, 500.0f);
+    basePlaneOffset = basePlaneOffsetBack;
+    basePlaneOffset.z += seaLevelOffsetMm;
+    basePlaneEq = getPlaneEquation(basePlaneOffset, basePlaneNormal);
+    basePlaneUpdated = true;
+}
+
+void KinectProjector::setSeaLevelFromSand()
+{
+    if (!ROIcalibrated || !hasRecentDepthFrame()) {
+        calibrationText = "Select the sand region and wait for live Kinect depth";
+        updateStatusGUI();
+        return;
+    }
+
+    std::vector<float> samples;
+    for (int row = 0; row < 15; ++row) {
+        for (int col = 0; col < 15; ++col) {
+            const float x = kinectROI.x + (0.1f + 0.8f * (col + 0.5f) / 15.0f) * kinectROI.width;
+            const float y = kinectROI.y + (0.1f + 0.8f * (row + 0.5f) / 15.0f) * kinectROI.height;
+            ofVec4f point = kinectCoordToWorldCoord(x, y);
+            if (!std::isfinite(point.z) || point.z <= 0.0f || point.z >= 4000.0f) {
+                continue;
+            }
+            point.w = 1.0f;
+            const float height = -basePlaneEq.dot(point);
+            if (std::isfinite(height)) samples.push_back(height);
+        }
+    }
+    if (samples.size() < 113 || std::abs(basePlaneNormal.z) < 0.01f) {
+        calibrationText = "Not enough valid depth samples to set sea level";
+        updateStatusGUI();
+        return;
+    }
+    auto mid = samples.begin() + samples.size() / 2;
+    std::nth_element(samples.begin(), mid, samples.end());
+    const float offset = seaLevelOffsetMm - *mid / basePlaneNormal.z;
+    if (!std::isfinite(offset) || std::abs(offset) > 500.0f) {
+        calibrationText = "Sea level adjustment is out of range";
+        updateStatusGUI();
+        return;
+    }
+    setSeaLevelOffset(offset);
+    gui->getSlider("Vertical offset")->setValue(seaLevelOffsetMm);
+    calibrationText = saveSettings() ? "Current sand set to 0 mm" : "Sea level adjusted, settings could not be saved";
+    updateStatusGUI();
+}
+
 void KinectProjector::ResetSeaLevel()
 {
-	gui->getSlider("Tilt X")->setValue(0);
-	gui->getSlider("Tilt Y")->setValue(0);
-	gui->getSlider("Vertical offset")->setValue(0);
-	basePlaneNormal = basePlaneNormalBack;
-	basePlaneOffset = basePlaneOffsetBack;
-	basePlaneEq = getPlaneEquation(basePlaneOffset, basePlaneNormal);
-	basePlaneUpdated = true;
+    gui->getSlider("Tilt X")->setValue(0);
+    gui->getSlider("Tilt Y")->setValue(0);
+    gui->getSlider("Vertical offset")->setValue(0);
+    basePlaneNormal = basePlaneNormalBack;
+    setSeaLevelOffset(0.0f);
 }
 
 void KinectProjector::showROIonProjector(bool show)
@@ -1859,9 +1965,8 @@ void KinectProjector::onSliderEvent(ofxDatGuiSliderEvent e){
         basePlaneEq = getPlaneEquation(basePlaneOffset,basePlaneNormal);
         basePlaneUpdated = true;
     } else if (e.target->is("Vertical offset")) {
-        basePlaneOffset.z = basePlaneOffsetBack.z + e.value;
-        basePlaneEq = getPlaneEquation(basePlaneOffset,basePlaneNormal);
-        basePlaneUpdated = true;
+        setSeaLevelOffset(e.value);
+        saveSettings();
     } else if (e.target->is("Ceiling")){
         maxOffset = maxOffsetBack-e.value;
         ofLogVerbose("KinectProjector") << "onSliderEvent(): maxOffset" << maxOffset ;
@@ -1964,20 +2069,29 @@ bool KinectProjector::loadSettings(){
     string settingsFile = "settings/kinectProjectorSettings.xml";
     
     ofXml xml;
-    if (!xml.load(settingsFile))
+    if (!xml.load(settingsFile) || !xml.setTo("KINECTSETTINGS"))
         return false;
-    xml.setTo("KINECTSETTINGS");
-    kinectROI = xml.getValue<ofRectangle>("kinectROI");
+
+    ofRectangle savedROI = xml.getValue<ofRectangle>("kinectROI");
+    if (!normalizeKinectROI(savedROI, kinectRes)) {
+        ofLogWarning("KinectProjector") << "Ignoring invalid saved Kinect ROI " << savedROI
+                                        << " in " << settingsFile;
+        return false;
+    }
+    kinectROI = savedROI;
     basePlaneNormalBack = xml.getValue<ofVec3f>("basePlaneNormalBack");
     basePlaneNormal = basePlaneNormalBack;
     basePlaneOffsetBack = xml.getValue<ofVec3f>("basePlaneOffsetBack");
-    basePlaneOffset = basePlaneOffsetBack;
-    basePlaneEq = xml.getValue<ofVec4f>("basePlaneEq");
+    const float savedOffset = xml.getValue<float>("seaLevelOffsetMm", 0.0f);
+    setSeaLevelOffset(std::isfinite(savedOffset) ? savedOffset : 0.0f);
+    if (gui != nullptr && gui->getSlider("Vertical offset")) {
+        gui->getSlider("Vertical offset")->setValue(seaLevelOffsetMm);
+    }
     maxOffsetBack = xml.getValue<float>("maxOffsetBack");
     maxOffset = maxOffsetBack;
     spatialFiltering = xml.getValue<bool>("spatialFiltering");
     followBigChanges = xml.getValue<bool>("followBigChanges");
-    numAveragingSlots = xml.getValue<int>("numAveragingSlots");
+    numAveragingSlots = ofClamp(xml.getValue<int>("numAveragingSlots", 15), 1, 40);
 	doInpainting = xml.getValue<bool>("OutlierInpainting", false);
 	doFullFrameFiltering = xml.getValue<bool>("FullFrameFiltering", false);
 	isInverted = xml.getValue<bool>("Inverted", false);
@@ -2000,7 +2114,8 @@ bool KinectProjector::saveSettings()
     xml.addValue("kinectROI", kinectROI);
     xml.addValue("basePlaneNormalBack", basePlaneNormalBack);
     xml.addValue("basePlaneOffsetBack", basePlaneOffsetBack);
-    xml.addValue("basePlaneEq", basePlaneEq);
+    xml.addValue("basePlaneEq", getPlaneEquation(basePlaneOffsetBack, basePlaneNormalBack));
+    xml.addValue("seaLevelOffsetMm", seaLevelOffsetMm);
     xml.addValue("maxOffsetBack", maxOffsetBack);
     xml.addValue("spatialFiltering", spatialFiltering);
     xml.addValue("followBigChanges", followBigChanges);
@@ -2054,30 +2169,11 @@ void KinectProjector::ProcessChessBoardInput(ofxCvGrayscaleImage& image)
 
 void KinectProjector::CheckAndNormalizeKinectROI()
 {
-	bool fixed = false;
-	if (kinectROI.x < 0)
-	{
-		fixed = true;
-		kinectROI.x = 0;
+	if (!normalizeKinectROI(kinectROI, kinectRes)) {
+		ofLogWarning("KinectProjector") << "Invalid Kinect ROI " << kinectROI << "; using the full frame";
+		kinectROI = ofRectangle(0, 0, kinectRes.x, kinectRes.y);
+		ROIcalibrated = false;
 	}
-	if (kinectROI.y < 0)
-	{
-		fixed = true;
-		kinectROI.y = 0;
-	}
-	if (kinectROI.x + kinectROI.width >= kinectRes.x)
-	{
-		fixed = true;
-		kinectROI.width = kinectRes.x - 1 - kinectROI.x;
-	}
-	if (kinectROI.y + kinectROI.height >= kinectRes.y)
-	{
-		fixed = true;
-		kinectROI.height = kinectRes.y - 1 - kinectROI.y;
-	}
-	
-	if (fixed)
-		ofLogVerbose("KinectProjector") << "CheckAndNormalizeKinectROI(): Kinect ROI fixed since it was out of bounds";
 }
 
 void KinectProjector::SaveFilteredDepthImageDebug()

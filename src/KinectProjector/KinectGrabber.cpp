@@ -97,11 +97,8 @@ void KinectGrabber::setupFramefilter(int sgradFieldresolution, float newMaxOffse
 //    outsideROIValue = 3999;
     minInitFrame = 60;
     
-    //Setup ROI
+    // Setting the ROI resets and allocates the filter buffers.
     setKinectROI(ROI);
-    
-    //setting buffers
-	initiateBuffers();
 }
 
 void KinectGrabber::initiateBuffers(void){

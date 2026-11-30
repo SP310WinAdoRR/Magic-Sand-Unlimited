@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 ***********************************************************************/
 
 #include "SandSurfaceRenderer.h"
+#include <cmath>
 
 using namespace ofxCSG;
 
@@ -182,28 +183,39 @@ void SandSurfaceRenderer::setupMesh(){
   //  ofVec2f kinectRes = kinectProjector->getKinectRes();
 	ofLogVerbose("SandSurfaceRenderer") << "setupMesh. KinectROI: " << kinectROI;
 
-    meshwidth = kinectROI.width;
-    meshheight = kinectROI.height;
     mesh.clear();
+    meshwidth = meshheight = 0;
+    const ofVec2f resolution = kinectProjector->getKinectRes();
+    if (!std::isfinite(kinectROI.width) || !std::isfinite(kinectROI.height) ||
+        kinectROI.width < 2 || kinectROI.height < 2 ||
+        kinectROI.width > resolution.x || kinectROI.height > resolution.y) {
+        ofLogWarning("SandSurfaceRenderer") << "Skipping invalid Kinect ROI " << kinectROI;
+        return;
+    }
 
-	for (unsigned int y = 0; y < meshheight; y++)
-        for(unsigned int x=0;x<meshwidth;x++)
-        {
-            ofPoint pt = ofPoint(x+kinectROI.x,y+kinectROI.y,0.0f)-ofPoint(0.5,0.5,0); // We move of a half pixel to center the color pixel (more beautiful)
-            mesh.addVertex(pt); // make a new vertex
-            mesh.addTexCoord(pt);
+    meshwidth = static_cast<int>(kinectROI.width);
+    meshheight = static_cast<int>(kinectROI.height);
+
+    for (int y = 0; y < meshheight; ++y) {
+        for (int x = 0; x < meshwidth; ++x) {
+            const ofPoint point = ofPoint(x + kinectROI.x, y + kinectROI.y, 0.0f) - ofPoint(0.5f, 0.5f);
+            mesh.addVertex(point);
+            mesh.addTexCoord(point);
         }
-    for(unsigned int y=0;y<meshheight-1;y++)
-        for(unsigned int x=0;x<meshwidth-1;x++)
-        {
-            mesh.addIndex(x+y*meshwidth);         // 0
-            mesh.addIndex((x+1)+y*meshwidth);     // 1
-            mesh.addIndex(x+(y+1)*meshwidth);     // 10
-            
-            mesh.addIndex((x+1)+y*meshwidth);     // 1
-            mesh.addIndex((x+1)+(y+1)*meshwidth); // 11
-            mesh.addIndex(x+(y+1)*meshwidth);     // 10
+    }
+
+    for (int y = 0; y + 1 < meshheight; ++y) {
+        for (int x = 0; x + 1 < meshwidth; ++x) {
+            const int topLeft = x + y * meshwidth;
+            const int bottomLeft = topLeft + meshwidth;
+            mesh.addIndex(topLeft);
+            mesh.addIndex(topLeft + 1);
+            mesh.addIndex(bottomLeft);
+            mesh.addIndex(topLeft + 1);
+            mesh.addIndex(bottomLeft + 1);
+            mesh.addIndex(bottomLeft);
         }
+    }
 }
 
 void SandSurfaceRenderer::update(){

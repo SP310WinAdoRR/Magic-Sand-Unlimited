@@ -23,6 +23,67 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 #include "ofMain.h"
 #include "ofApp.h"
 
+#if defined(TARGET_LINUX) && !defined(TARGET_RASPBERRY_PI)
+#include <X11/Xlib.h>
+
+class ProjectorPlacement {
+public:
+    ProjectorPlacement(ofAppBaseWindow& window, int x, int y)
+        : window(window), x(x), y(y) {}
+
+    void update(ofEventArgs&) {
+        if (remainingAttempts == 0 || ofGetElapsedTimef() < nextAttempt) {
+            return;
+        }
+
+        Display* display = window.getX11Display();
+        const Window projector = window.getX11Window();
+        if (!display || !projector) {
+            remainingAttempts = 0;
+            return;
+        }
+
+        --remainingAttempts;
+        nextAttempt = ofGetElapsedTimef() + 0.25f;
+
+        XWindowAttributes attributes{};
+        if (!XGetWindowAttributes(display, projector, &attributes) ||
+            attributes.map_state != IsViewable) {
+            return;
+        }
+
+        const Window root = attributes.root;
+        int actualX, actualY;
+        Window child;
+        if (XTranslateCoordinates(display, projector, root, 0, 0, &actualX, &actualY, &child) &&
+            actualX == x && actualY == y) {
+            remainingAttempts = 0;
+            return;
+        }
+
+        // The window manager can override GLFW's position while the window is hidden.
+        XEvent event{};
+        event.xclient.type = ClientMessage;
+        event.xclient.display = display;
+        event.xclient.window = projector;
+        event.xclient.message_type = XInternAtom(display, "_NET_MOVERESIZE_WINDOW", false);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = StaticGravity | (1L << 8) | (1L << 9) | (1L << 12);
+        event.xclient.data.l[1] = x;
+        event.xclient.data.l[2] = y;
+        XSendEvent(display, root, false, SubstructureRedirectMask | SubstructureNotifyMask, &event);
+        XFlush(display);
+    }
+
+private:
+    ofAppBaseWindow& window;
+    int x;
+    int y;
+    int remainingAttempts = 8;
+    float nextAttempt = 0.0f;
+};
+#endif
+
 const std::string MagicSandVersion = "1.5.4.2";
 
 bool setWindowDimensions(ofGLFWWindowSettings& settings, int windowsNum) {
@@ -91,23 +152,34 @@ int main() {
 	mainWindow->setWindowPosition(ofGetScreenWidth() / 2 - settings.width / 2, ofGetScreenHeight() / 2 - settings.height / 2);
     mainWindow->setWindowShape(settings.width, settings.height);
     
-	bool hasProjectorMonitor = setWindowDimensions(settings, 1);
-	if (hasProjectorMonitor) {
-		settings.resizable = false;
-		settings.decorated = false;
-	} else {
-		settings.width = 960;
-		settings.height = 720;
-		settings.setPosition(ofVec2f(60, 60));
-		settings.resizable = true;
-		settings.decorated = true;
-		settings.title = "Magic-Sand Projector Output";
-	}
+    const bool hasProjectorMonitor = setWindowDimensions(settings, 1);
+    const char* windowed = getenv("MAGIC_SAND_PROJECTOR_WINDOWED");
+    const bool projectorWindowed = windowed && std::string(windowed) == "1";
+    settings.title = "Magic-Sand Projector Output";
+    settings.decorated = settings.resizable = !hasProjectorMonitor || projectorWindowed;
+    if (hasProjectorMonitor && projectorWindowed) {
+        const ofVec2f origin = settings.getPosition();
+        settings.width = std::min(settings.width * 4 / 5, 960);
+        settings.height = std::min(settings.height * 4 / 5, 720);
+        settings.setPosition(origin + ofVec2f(32, 32));
+    } else if (!hasProjectorMonitor) {
+        settings.width = 960;
+        settings.height = 720;
+        settings.setPosition(ofVec2f(60, 60));
+    }
 	settings.shareContextWith = mainWindow;
 	shared_ptr<ofAppBaseWindow> secondWindow = ofCreateWindow(settings);
 	secondWindow->setWindowPosition(settings.getPosition().x, settings.getPosition().y);
 	secondWindow->setWindowShape(settings.width, settings.height);
 	secondWindow->setVerticalSync(false);
+
+#if defined(TARGET_LINUX) && !defined(TARGET_RASPBERRY_PI)
+    const ofVec2f projectorPosition = settings.getPosition();
+    ProjectorPlacement placement(*secondWindow, projectorPosition.x, projectorPosition.y);
+    if (hasProjectorMonitor && !projectorWindowed) {
+        ofAddListener(secondWindow->events().draw, &placement, &ProjectorPlacement::update);
+    }
+#endif
 
 	shared_ptr<ofApp> mainApp(new ofApp);
 	ofAddListener(secondWindow->events().draw, mainApp.get(), &ofApp::drawProjWindow);
@@ -115,4 +187,9 @@ int main() {
 		
 	ofRunApp(mainWindow, mainApp);
 	ofRunMainLoop();
+#if defined(TARGET_LINUX) && !defined(TARGET_RASPBERRY_PI)
+    if (hasProjectorMonitor && !projectorWindowed) {
+        ofRemoveListener(secondWindow->events().draw, &placement, &ProjectorPlacement::update);
+    }
+#endif
 }

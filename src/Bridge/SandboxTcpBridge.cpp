@@ -521,7 +521,12 @@ ofColor CSandboxTcpBridge::getStatusColor() const {
 
 void CSandboxTcpBridge::setProjectorRes(const ofVec2f& pr) { projRes = pr; }
 void CSandboxTcpBridge::setKinectRes(const ofVec2f& kr) { kinectRes = kr; }
-void CSandboxTcpBridge::setKinectROI(const ofRectangle& roi) { kinectROI = roi; }
+void CSandboxTcpBridge::setKinectROI(const ofRectangle& roi) {
+    if (kinectROI != roi) {
+        lastValidSandMm.clear();
+        kinectROI = roi;
+    }
+}
 
 bool CSandboxTcpBridge::isUvOrientationFlipped() const {
     if (!kinectProjector) return false;
@@ -629,14 +634,21 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
     int rows = std::max(12, std::min(480, streamRows.load()));
     size_t totalCells = static_cast<size_t>(cols) * static_cast<size_t>(rows);
 
-    if (lastValidSandMm.size() != totalCells) {
+    const bool calibrated = kinectProjector && kinectProjector->isCalibrated();
+    const bool inverted = kinectProjector && kinectProjector->getIsInverted();
+    const bool flipUV = syntheticTestMap ? inverted : isUvOrientationFlipped();
+    const bool hasValidRoi = kinectProjector && kinectProjector->hasRecentDepthFrame() &&
+                             kinectROI.width > 8.0f && kinectROI.height > 8.0f;
+    const ofVec4f plane = kinectProjector ? kinectProjector->getBasePlaneEq() : ofVec4f();
+    if (lastValidSandMm.size() != totalCells || lastSampleColumns != cols || lastSamplePlane != plane) {
         lastValidSandMm.assign(totalCells, 0.0f);
+    } else if (lastSampleFlipped != flipUV) {
+        std::reverse(lastValidSandMm.begin(), lastValidSandMm.end());
     }
-
-    bool calibrated = kinectProjector ? kinectProjector->isCalibrated() : false;
-    bool inverted = kinectProjector ? kinectProjector->getIsInverted() : false;
-    bool flipUV = isUvOrientationFlipped();
-    bool hasValidRoi = (kinectProjector && kinectROI.width > 8.0f && kinectROI.height > 8.0f);
+    lastSampleColumns = cols;
+    lastSampleFlipped = flipUV;
+    lastSamplePlane = plane;
+    bool hasMeasuredSample = false;
 
     uint8_t metaFlags = 0;
     if (calibrated)         metaFlags |= 0x01;
@@ -682,10 +694,10 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
 
             if (syntheticTestMap) {
                 // Smooth moving mound + trench test field in [-38 mm, +44 mm]
-                float dx1 = uNorm - (0.35f + 0.15f * std::cos(elapsedSec * 0.9f));
-                float dy1 = vNorm - (0.45f + 0.15f * std::sin(elapsedSec * 0.9f));
-                float dx2 = uNorm - (0.68f + 0.12f * std::sin(elapsedSec * 0.7f));
-                float dy2 = vNorm - (0.55f + 0.12f * std::cos(elapsedSec * 0.7f));
+                float dx1 = uKinect - (0.35f + 0.15f * std::cos(elapsedSec * 0.9f));
+                float dy1 = vKinect - (0.45f + 0.15f * std::sin(elapsedSec * 0.9f));
+                float dx2 = uKinect - (0.68f + 0.12f * std::sin(elapsedSec * 0.7f));
+                float dy2 = vKinect - (0.55f + 0.12f * std::cos(elapsedSec * 0.7f));
                 float mound = 44.0f * std::exp(-(dx1 * dx1 + dy1 * dy1) / 0.035f);
                 float trench = -38.0f * std::exp(-(dx2 * dx2 + dy2 * dy2) / 0.030f);
                 elevMm = mound + trench;
@@ -700,6 +712,7 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
                         } else {
                             elevMm = sample;
                             lastValidSandMm[idx] = sample;
+                            hasMeasuredSample = true;
                         }
                     } else {
                         elevMm = lastValidSandMm[idx];
@@ -725,6 +738,7 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
                     if (count > 0) {
                         elevMm = sum / static_cast<float>(count);
                         lastValidSandMm[idx] = elevMm;
+                        hasMeasuredSample = true;
                     } else {
                         elevMm = lastValidSandMm[idx];
                     }
@@ -741,6 +755,7 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
 
     {
         std::lock_guard<std::mutex> lk(outboundMutex);
+        if (hasMeasuredSample || syntheticTestMap) sub[12] |= 0x10;
         pendingOutboundPacket.swap(packet);
         pendingOutboundSeq = seq;
     }
@@ -1010,7 +1025,13 @@ void CSandboxTcpBridge::drawWarpedTextureOnProjector() {
         ofPushStyle();
         ofEnableAlphaBlending();
         ofSetColor(255, 255, 255, 255);
+        ofPushMatrix();
+        if (kinectProjector && kinectProjector->getIsInverted()) {
+            ofTranslate(projRes.x, projRes.y);
+            ofRotate(180.0f);
+        }
         remoteTexture.draw(0.0f, 0.0f, projRes.x, projRes.y);
+        ofPopMatrix();
         ofDisableAlphaBlending();
         ofPopStyle();
         return;
