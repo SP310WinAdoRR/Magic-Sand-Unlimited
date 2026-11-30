@@ -46,7 +46,7 @@ RUN ./apothecary -j${MAGIC_SAND_BUILD_JOBS} update poco && \
 
 ENV PROJECT_OPTIMIZATION_CFLAGS_RELEASE="-O3 -DNDEBUG -march=x86-64 -mtune=generic"
 WORKDIR /opt/of/libs/openFrameworksCompiled/project
-RUN make -j"${MAGIC_SAND_BUILD_JOBS}"
+RUN make Release -j"${MAGIC_SAND_BUILD_JOBS}"
 
 # 2. Patch ofxKinect for Kinect for Windows v1 (Model 1473 / K4W: camera-only stream)
 RUN sed -i 's/FREENECT_DEVICE_MOTOR | FREENECT_DEVICE_CAMERA/FREENECT_DEVICE_CAMERA/g' \
