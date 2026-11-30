@@ -98,20 +98,20 @@ El repositorio actual incorpora un empaquetado moderno mediante formato **AppIma
 
 #### 1. Ejecución con AppImage Portátil:
 ```bash
-chmod +x Magic-Sand-x86_64.AppImage
-./Magic-Sand-x86_64.AppImage
+chmod +x ./dist/Magic-Sand-x86_64.AppImage
+./dist/Magic-Sand-x86_64.AppImage
 ```
 
 #### 2. Configuración Inicial del Sensor Kinect (Permisos y Búfer USB):
 El sensor Kinect v1 requiere reglas `udev` y una ampliación de memoria de búfer USB en el kernel (64 MB) para no saturar las transferencias isócronas de datos de profundidad y video:
 ```bash
 # Configuración automática a través del parámetro de la AppImage:
-./Magic-Sand-x86_64.AppImage --setup-kinect
+./dist/Magic-Sand-x86_64.AppImage --setup-kinect
 
 # O ejecutando directamente el script incluido con permisos de administrador:
-sudo ./setup_kinect_linux.sh
+sudo bash ./dist/Magic-Sand-USB/setup_kinect_linux.sh
 ```
-*Si deseas desinstalar estas configuraciones en cualquier momento, ejecuta: `sudo ./setup_kinect_linux.sh --uninstall`.*
+*Si deseas desinstalar estas configuraciones en cualquier momento, ejecuta: `sudo bash ./dist/Magic-Sand-USB/setup_kinect_linux.sh --uninstall`.*
 
 #### 3. Directorio de Datos Persistentes del Usuario:
 Debido a que el contenedor AppImage se monta en modo de solo lectura (SquashFS), Magic Sand sincroniza automáticamente las carpetas de configuración en una ruta mutable:

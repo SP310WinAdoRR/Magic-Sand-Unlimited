@@ -6,11 +6,16 @@ services:
       args:
         TOOLCHAIN_IMAGE: ${TOOLCHAIN_IMAGE:-magic-sand-appimage-builder:latest}
     image: magic-sand-usb-packager:latest
+    entrypoint: ["/bin/bash", "/local-build-scripts/package_inside_docker.sh"]
     environment:
       - APPIMAGE_EXTRACT_AND_RUN=1
       - CLEAN_BUILD=${CLEAN_BUILD:-0}
     volumes:
       - .:/src:ro
+      - type: bind
+        source: ${MAGIC_SAND_BUILD_SCRIPTS:?Set the directory for local build scripts}
+        target: /local-build-scripts
+        read_only: true
       - ./dist:/out:rw
       - magic-sand-obj-cache:/build-cache
       - magic-sand-tool-cache:/tool-cache

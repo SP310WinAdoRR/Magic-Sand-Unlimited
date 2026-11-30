@@ -98,20 +98,20 @@ The current repository provides modern packaging via a standalone **AppImage** t
 
 #### 1. Running via Standalone AppImage:
 ```bash
-chmod +x Magic-Sand-x86_64.AppImage
-./Magic-Sand-x86_64.AppImage
+chmod +x ./dist/Magic-Sand-x86_64.AppImage
+./dist/Magic-Sand-x86_64.AppImage
 ```
 
 #### 2. Kinect Driver & Kernel USB Buffer Configuration:
 Kinect v1 requires system udev rules and an expanded USB memory buffer (64 MB) in the kernel to prevent frame drops in dual depth/RGB streaming:
 ```bash
 # Automated setup through AppImage argument:
-./Magic-Sand-x86_64.AppImage --setup-kinect
+./dist/Magic-Sand-x86_64.AppImage --setup-kinect
 
 # Or execute the included script directly with sudo:
-sudo ./setup_kinect_linux.sh
+sudo bash ./dist/Magic-Sand-USB/setup_kinect_linux.sh
 ```
-*To remove these system rules at any time, run: `sudo ./setup_kinect_linux.sh --uninstall`.*
+*To remove these system rules at any time, run: `sudo bash ./dist/Magic-Sand-USB/setup_kinect_linux.sh --uninstall`.*
 
 #### 3. Mutable User Data Persistence:
 Because AppImage mounts a read-only filesystem (SquashFS), configuration files are automatically managed in a writable location:
