@@ -1,25 +1,21 @@
 services:
-  magic-sand-builder:
+  build:
+    platform: linux/amd64
     build:
       context: .
-      dockerfile: Dockerfile
       args:
-        TOOLCHAIN_IMAGE: ${TOOLCHAIN_IMAGE:-magic-sand-appimage-builder:latest}
-    image: magic-sand-usb-packager:latest
-    entrypoint: ["/bin/bash", "/local-build-scripts/package_inside_docker.sh"]
-    environment:
-      - APPIMAGE_EXTRACT_AND_RUN=1
-      - CLEAN_BUILD=${CLEAN_BUILD:-0}
+        MAGIC_SAND_BUILD_JOBS: ${MAGIC_SAND_BUILD_JOBS:-2}
+        MAGIC_SAND_TOOLCHAIN: ${MAGIC_SAND_TOOLCHAIN:-toolchain}
+    user: "${BUILD_UID:-1000}:${BUILD_GID:-1000}"
     volumes:
-      - .:/src:ro
       - type: bind
-        source: ${MAGIC_SAND_BUILD_SCRIPTS:?Set the directory for local build scripts}
-        target: /local-build-scripts
-        read_only: true
-      - ./dist:/out:rw
-      - magic-sand-obj-cache:/build-cache
-      - magic-sand-tool-cache:/tool-cache
-
-volumes:
-  magic-sand-obj-cache:
-  magic-sand-tool-cache:
+        source: ${MAGIC_SAND_BUILD_OUTPUT:-../executables}
+        target: /out
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        staged=$$(mktemp /out/.magic-sand.XXXXXX)
+        trap 'rm -f "$$staged"' EXIT
+        install -m 755 /release/Magic-Sand-x86_64.AppImage "$$staged"
+        mv -f "$$staged" /out/Magic-Sand-x86_64.AppImage

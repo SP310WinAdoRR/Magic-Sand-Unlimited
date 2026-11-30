@@ -1,0 +1,8 @@
+#include <X11/XKBlib.h>
+
+/* Loaded only on XWayland to make GLFW 3.1 use its fallback keyboard path. */
+Bool XkbQueryExtension(Display *display, int *opcode, int *event,
+                       int *error, int *major_version, int *minor_version)
+{
+    return False;
+}

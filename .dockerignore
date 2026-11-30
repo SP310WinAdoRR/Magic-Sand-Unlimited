@@ -7,3 +7,6 @@ obj
 bin/Magic-Sand
 bin/workspace
 bin/data/**/DebugFiles/*
+bin/libs
+bin/data/mapGame/Scores
+**/__pycache__/

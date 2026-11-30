@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+appdir=$(dirname "$(readlink -f "$0")")
+if [ -n "${APPIMAGE:-}" ]; then
+    portable_root=$(dirname "$(readlink -f "$APPIMAGE")")
+else
+    portable_root=$(dirname "$appdir")
+fi
+
+data_root=${MAGIC_SAND_DATA:-${OF_DATA_PATH:-}}
+if [ -z "$data_root" ]; then
+    if [ -d "$portable_root/Magic-Sand-Data" ]; then
+        data_root="$portable_root/Magic-Sand-Data"
+    else
+        data_root="${XDG_DATA_HOME:-$HOME/.local/share}/magic-sand"
+    fi
+fi
+
+mkdir -p "$data_root" "$data_root/mapGame/Scores" "$data_root/mapGame/DebugFiles" \
+    "$data_root/boidGame/DebugFiles" "$data_root/DebugFiles"
+data_root=$(realpath "$data_root")
+if command -v flock >/dev/null 2>&1; then
+    exec 9>>"$data_root/.magic-sand.lock"
+    if ! flock -n 9; then
+        printf 'Magic Sand is already using %s\n' "$data_root" >&2
+        exit 1
+    fi
+fi
+
+cp -Rn "$appdir/usr/share/magic-sand/data/." "$data_root/"
+export OF_DATA_PATH="$data_root"
+export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# GLFW 3.1 cannot initialize the XKB extension under XWayland.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${MAGIC_SAND_DISABLE_WAYLAND_SHIM:-0}" != 1 ]; then
+    export LD_PRELOAD='$ORIGIN/../lib/libmagic-sand-xwayland.so'"${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+cd "$(dirname "$data_root")"
+exec "$appdir/usr/bin/Magic-Sand" "$@"
