@@ -541,7 +541,7 @@ void CSandboxTcpBridge::update() {
         textureReady = false;
     }
 
-    // 1. Upload newly decoded video frame strictly on the OpenGL main thread
+    // Keep texture uploads on the OpenGL thread.
     {
         std::vector<uint8_t> localBuf;
         int w = 0, h = 0, ch = 0;
@@ -571,7 +571,7 @@ void CSandboxTcpBridge::update() {
         }
     }
 
-    // 2. Sample elevation matrix & queue outbound packet when a client is connected
+    // Sample the latest terrain while a client is connected.
     if (serverOpen.load() && clientConnected.load()) {
         int fps = std::max(1, std::min(60, targetTxFps.load()));
         float interval = 1.0f / static_cast<float>(fps);
@@ -581,7 +581,7 @@ void CSandboxTcpBridge::update() {
         }
     }
 
-    // 3. Update rolling FPS telemetry once per second
+    // Report observed frame rates over one-second windows.
     if (now - lastStatsTickSec >= 1.0f) {
         float dt = std::max(0.001f, now - lastStatsTickSec);
         measuredTxFps = static_cast<float>(txFramesWindow.exchange(0)) / dt;
@@ -589,7 +589,7 @@ void CSandboxTcpBridge::update() {
         lastStatsTickSec = now;
     }
 
-    // 4. Throttle GUI status label updates (~4 Hz or on state transition) to avoid font re-render overhead
+    // Refresh the label at most four times per second unless the state changes.
     ConnectionState curState = getConnectionState();
     if (curState != lastSyncedState || (now - lastGuiSyncSec >= 0.25f)) {
         syncGuiWidgets(false);
@@ -664,7 +664,7 @@ void CSandboxTcpBridge::sampleAndQueueElevationFrame(float elapsedSec) {
 
     uint8_t* gridDst = sub + subHeaderBytes;
 
-    // Adaptive neighborhood supersampling when coarse grid is requested; direct bilinear center when dense
+    // Use four nearby samples for a coarse cell and one center sample for a dense cell.
     float cellW = hasValidRoi ? (kinectROI.width / static_cast<float>(cols)) : 1.0f;
     float cellH = hasValidRoi ? (kinectROI.height / static_cast<float>(rows)) : 1.0f;
     int subSamples = (cellW >= 6.0f && cellH >= 6.0f) ? 2 : 1;
@@ -786,7 +786,7 @@ void CSandboxTcpBridge::networkThreadLoop(int listenSocketFd, int /*boundPort*/)
             break;
         }
 
-        // 1. Accept incoming client connection (replaces stale client if any)
+        // A newly accepted connection replaces the current client.
         if (pfds[0].revents & POLLIN) {
             struct sockaddr_in peerAddr;
             socklen_t peerLen = sizeof(peerAddr);
@@ -818,7 +818,7 @@ void CSandboxTcpBridge::networkThreadLoop(int listenSocketFd, int /*boundPort*/)
             }
         }
 
-        // 2. Drain all available inbound messages from client
+        // Process queued client messages before sending terrain.
         if (clientFd >= 0 && nfds > 1 && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
             bool alive = true;
             while (alive && !stopRequested.load()) {
@@ -881,7 +881,7 @@ void CSandboxTcpBridge::networkThreadLoop(int listenSocketFd, int /*boundPort*/)
         }
 #endif
 
-        // 3. Transmit latest queued elevation matrix frame if client is connected
+        // Send the newest terrain frame, dropping older queued frames.
         if (clientFd >= 0 && !stopRequested.load()) {
             bool hasPending = false;
             {
@@ -1016,7 +1016,7 @@ void CSandboxTcpBridge::drawWarpedTextureOnProjector() {
         return;
     }
 
-    // Build a 16x12 homography-accurate grid mesh across kinectROI projected onto baseZ
+    // Project a 16-by-12 texture mesh over the calibrated region at the base plane.
     const int gridX = 16;
     const int gridY = 12;
     float baseZ = kinectProjector->getBasePlaneOffset().z;

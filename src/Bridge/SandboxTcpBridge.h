@@ -1,8 +1,5 @@
 /***********************************************************************
-SandboxTcpBridge.h - Game-Agnostic Black-Box TCP Stream Bridge (HAL)
-Streams calibrated sand elevation matrices (0.1 mm int16) OUT to any
-external client and projects RGBA/RGB video frames (raw or zlib) IN
-onto the calibrated Kinect-Projector sandbox surface.
+MSND v1 bridge for streaming terrain elevation and receiving projector frames.
 ***********************************************************************/
 
 #pragma once
@@ -54,7 +51,7 @@ public:
     // Operator UI & live preview (drawn in both SETUP and RUNNING states)
     void drawMainWindow(float x, float y, float w, float h, bool isRunningState);
 
-    // Physical projector output (mapped onto calibrated 4-corner sandbox ROI)
+    // Projector output mapped over the calibrated sand region.
     void drawProjectorWindow();
 
     // Socket lifecycle controls
