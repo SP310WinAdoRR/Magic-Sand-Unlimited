@@ -30,7 +30,17 @@ sudo env APPIMAGE_EXTRACT_AND_RUN=1 ../executables/Magic-Sand-x86_64.AppImage --
 ../executables/Magic-Sand-x86_64.AppImage --check-kinect
 ```
 
-Setup installs udev rules for Kinect v1, detaches the conflicting webcam driver from Kinect camera interfaces, and configures at least 64 MB of USB transfer buffers unless the host already allows an unlimited buffer. These settings apply to the host that runs the AppImage. Docker Compose packages the helper without changing the builder host's USB settings. Setup requires a desktop Linux host with udev. Reconnect the Kinect if the next check still reports a USB permissions problem.
+### Why administrator authorization is requested
+
+Only the Kinect setup helper needs elevated privileges. The game itself runs as the desktop user. The helper changes three host settings:
+
+| Setting | Purpose |
+| --- | --- |
+| `/etc/udev/rules.d/60-magic-sand-kinect.rules` | Gives the active desktop user access to Kinect v1 USB devices and keeps their USB interfaces awake while capturing. |
+| `/etc/modprobe.d/magic-sand-kinect.conf` | Prevents the Linux webcam driver `gspca_kinect` from claiming the camera again. The helper releases the currently bound Kinect camera interfaces so libfreenect can open the depth stream. |
+| `/sys/module/usbcore/parameters/usbfs_memory_mb` and `/etc/tmpfiles.d/magic-sand-kinect.conf` | Raise and persist the USB transfer buffer to at least 64 MB. An existing larger or unlimited buffer is preserved. |
+
+Docker Compose packages the helper. Setup runs on the Linux host with the camera connected and requires udev. If you decline authorization, Magic Sand still opens. Use `--no-kinect-setup` to omit the launch-time check and preparation, or `--check-kinect` to diagnose the camera without making changes. Reconnect the Kinect if the diagnosis still reports a USB permissions problem after setup.
 
 ## Calibration data
 
