@@ -9,6 +9,7 @@ mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" "$appdir/usr/share/magic-sand" \
     "$appdir/$(dirname "$desktop")" "$appdir/$(dirname "$icon")" /release
 
 install -m 755 bin/Magic-Sand "$appdir/usr/bin/Magic-Sand"
+install -m 755 "$root/packaging/configure-kinect" "$appdir/usr/bin/configure-kinect"
 cp -R bin/data "$appdir/usr/share/magic-sand/"
 install -m 644 "$OF_ROOT/libs/fmodex/lib/linux64/libfmodex.so" "$appdir/usr/lib/"
 convert 'icon.ico[0]' -resize 256x256 "$appdir/$icon"

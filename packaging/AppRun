@@ -2,6 +2,40 @@
 set -eu
 
 appdir=$(dirname "$(readlink -f "$0")")
+kinect_helper="$appdir/usr/bin/configure-kinect"
+
+setup_kinect() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$kinect_helper" --setup
+    elif [ -t 0 ] && command -v sudo >/dev/null 2>&1; then
+        sudo /bin/sh -s -- --setup <"$kinect_helper"
+    elif command -v pkexec >/dev/null 2>&1; then
+        pkexec /bin/sh -s -- --setup <"$kinect_helper"
+    else
+        printf 'Ejecuta --setup-kinect desde una terminal con sudo.\n' >&2
+        return 1
+    fi
+}
+
+skip_setup=${MAGIC_SAND_SKIP_KINECT_SETUP:-0}
+case "${1:-}" in
+    --check-kinect) exec "$kinect_helper" --check ;;
+    --setup-kinect) setup_kinect; exit ;;
+    --no-kinect-setup) skip_setup=1; shift ;;
+esac
+if [ "$skip_setup" != 1 ]; then
+    kinect_status=0
+    diagnostics=$("$kinect_helper" --check) || kinect_status=$?
+    if [ "$kinect_status" -eq 11 ]; then
+        printf '%s\n' "$diagnostics" >&2
+        if setup_kinect; then
+            "$kinect_helper" --check || printf 'Si el problema sigue, vuelve a conectar el Kinect.\n' >&2
+        else
+            printf 'No se aplicó la preparación del Kinect.\n' >&2
+        fi
+    fi
+fi
+
 if [ -n "${APPIMAGE:-}" ]; then
     portable_root=$(dirname "$(readlink -f "$APPIMAGE")")
 else

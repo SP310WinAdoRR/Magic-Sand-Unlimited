@@ -1,0 +1,113 @@
+#!/bin/sh
+set -eu
+
+usb_devices=/sys/bus/usb/devices
+usb_nodes=/dev/bus/usb
+usb_buffer=/sys/module/usbcore/parameters/usbfs_memory_mb
+products='02ad 02ae 02b0 02bb 02be 02bf 02c2 02c3 02d8 02d9'
+
+is_camera() {
+    [ -r "$1/idVendor" ] && [ "$(cat "$1/idVendor")" = 045e ] &&
+        [ -r "$1/idProduct" ] || return 1
+    case "$(cat "$1/idProduct")" in
+        02ae|02bf) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+conflicting_interface() {
+    [ -L "$1/driver" ] || return 1
+    case "$(basename "$(readlink "$1/driver")")" in
+        gspca_kinect|kinect) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+check_camera() {
+    found=0
+    ready=0
+    for camera in "$usb_devices"/*; do
+        is_camera "$camera" || continue
+        found=1
+        usable=1
+        bus=$(cat "$camera/busnum")
+        device=$(cat "$camera/devnum")
+        node=$(printf '%s/%03d/%03d' "$usb_nodes" "$bus" "$device")
+        if [ ! -r "$node" ] || [ ! -w "$node" ]; then
+            printf 'Kinect: falta permiso de lectura y escritura en %s\n' "$node"
+            usable=0
+        fi
+        for interface in "$camera":*; do
+            if conflicting_interface "$interface"; then
+                printf 'Kinect: %s ocupa la interfaz %s\n' \
+                    "$(basename "$(readlink "$interface/driver")")" "$(basename "$interface")"
+                usable=0
+            fi
+        done
+        if [ -r "$camera/power/control" ] && [ "$(cat "$camera/power/control")" != on ]; then
+            printf 'Kinect: la suspensión automática está activa en %s\n' "$node"
+            usable=0
+        fi
+        if [ "$usable" -eq 1 ]; then ready=1; fi
+    done
+    if [ "$found" -eq 0 ]; then
+        printf 'Kinect: no se detectó una cámara Kinect v1\n'
+        return 10
+    fi
+    if [ -r "$usb_buffer" ]; then
+        buffer=$(cat "$usb_buffer")
+        if [ "$buffer" -ne 0 ] && [ "$buffer" -lt 64 ]; then
+            printf 'Kinect: el búfer USB tiene %s MB; se requieren 64 MB o más\n' "$buffer"
+            return 11
+        fi
+    fi
+    [ "$ready" -eq 1 ] || return 11
+    printf 'Kinect: al menos una cámara está disponible para libfreenect\n'
+}
+
+prepare_host() {
+    if [ "$(id -u)" -ne 0 ]; then
+        printf 'Ejecuta Magic-Sand-x86_64.AppImage --setup-kinect con sudo\n' >&2
+        return 1
+    fi
+    command -v udevadm >/dev/null
+    install -d /etc/udev/rules.d /etc/modprobe.d /etc/tmpfiles.d
+    {
+        for product in $products; do
+            printf 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="%s", MODE="0660", TAG+="uaccess"\n' "$product"
+            printf 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="%s", TEST=="power/control", ATTR{power/control}="on"\n' "$product"
+        done
+    } >/etc/udev/rules.d/60-magic-sand-kinect.rules
+    printf 'blacklist gspca_kinect\n' >/etc/modprobe.d/magic-sand-kinect.conf
+    buffer=64
+    if [ -r "$usb_buffer" ]; then
+        current=$(cat "$usb_buffer")
+        if [ "$current" -eq 0 ] || [ "$current" -ge "$buffer" ]; then
+            buffer=$current
+        else
+            printf '%s\n' "$buffer" >"$usb_buffer"
+        fi
+    fi
+    printf 'w %s - - - - %s\n' "$usb_buffer" "$buffer" >/etc/tmpfiles.d/magic-sand-kinect.conf
+
+    for camera in "$usb_devices"/*; do
+        is_camera "$camera" || continue
+        for interface in "$camera":*; do
+            if conflicting_interface "$interface"; then
+                printf '%s\n' "$(basename "$interface")" >"$interface/driver/unbind"
+            fi
+        done
+    done
+    udevadm control --reload-rules
+    for product in $products; do
+        udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor=045e --attr-match=idProduct="$product"
+    done
+    udevadm settle --timeout=10
+    printf 'Kinect: preparación instalada. Verifica como usuario normal con --check-kinect.\n'
+}
+
+case "${1:-}" in
+    --check) check_camera ;;
+    --setup) prepare_host ;;
+    *) printf 'Uso: %s --check | --setup\n' "$0" >&2; exit 2 ;;
+esac

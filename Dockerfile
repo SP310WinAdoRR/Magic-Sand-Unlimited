@@ -79,8 +79,9 @@ WORKDIR /build
 COPY Makefile config.make addons.make icon.ico ./
 COPY src ./src
 COPY bin/data ./bin/data
+RUN make APPNAME=Magic-Sand -j"${MAGIC_SAND_BUILD_JOBS}"
 COPY packaging ./packaging
-RUN make APPNAME=Magic-Sand -j"${MAGIC_SAND_BUILD_JOBS}" && sh packaging/package-appimage.sh
+RUN sh packaging/package-appimage.sh
 
 FROM ubuntu:16.04@sha256:1f1a2d56de1d604801a9671f301190704c25d604a416f59e03c04f5c6ffee0d6 AS build
 COPY --from=package /release/ /release/
