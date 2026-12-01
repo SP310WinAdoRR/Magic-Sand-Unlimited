@@ -16,6 +16,22 @@ Run on a Linux x86-64 desktop with X11 or XWayland, host OpenGL libraries, and `
 APPIMAGE_EXTRACT_AND_RUN=1 ../executables/Magic-Sand-x86_64.AppImage
 ```
 
-The second command works on hosts where FUSE is unavailable. For Kinect access, use your distribution's libfreenect udev rules and ensure the camera interface is available to libfreenect. If a webcam driver claims the camera interface, release it before launching Magic Sand. Connect the projector as an extended display before starting the engine.
+The second command works on hosts where FUSE is unavailable. Connect the projector as an extended display before starting the engine.
+
+## Kinect v1 on Linux
+
+Magic Sand checks the Kinect at launch and requests administrator authorization if a connected camera needs preparation. Run with `--no-kinect-setup` to skip this step. When no camera is connected, the application opens directly.
+
+You can also check the camera or run the preparation separately:
+
+```sh
+../executables/Magic-Sand-x86_64.AppImage --check-kinect
+sudo env APPIMAGE_EXTRACT_AND_RUN=1 ../executables/Magic-Sand-x86_64.AppImage --setup-kinect
+../executables/Magic-Sand-x86_64.AppImage --check-kinect
+```
+
+Setup installs udev rules for Kinect v1, detaches the conflicting webcam driver from Kinect camera interfaces, and configures at least 64 MB of USB transfer buffers unless the host already allows an unlimited buffer. These settings apply to the host that runs the AppImage. Docker Compose packages the helper without changing the builder host's USB settings. Setup requires a desktop Linux host with udev. Reconnect the Kinect if the next check still reports a USB permissions problem.
+
+## Calibration data
 
 The AppImage reuses a `Magic-Sand-Data` folder next to it if present. Otherwise it stores data under `${XDG_DATA_HOME:-$HOME/.local/share}/magic-sand`. Set `MAGIC_SAND_DATA` to select a separate calibration directory.
